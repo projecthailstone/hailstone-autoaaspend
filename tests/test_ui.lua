@@ -1,4 +1,4 @@
--- The windows (autoaaspend/ui/modern/autoaaspend.lua) drawn over stand-ins for the client's ui, eq, the Modern
+-- The windows (autoaaspend/ui/modern/autoaaspend.lua) drawn over stand-ins for the client's ui, hs, the Modern
 -- pack's theme (lib/hud.lua) and its AA window library (lib/aa.lua): every page draws without an error, and the
 -- buttons that matter send the script the right command. What it looks like is not checked here.
 
@@ -83,7 +83,7 @@ local function stubs(opts)
     ShowWindow = function(name, on) env.showWindow = { name, on } end,
   }
   local g = setmetatable({
-    ui = ui, eq = eqapi,
+    ui = ui, hs = eqapi,
     dofile = function(path)
       if path == "lib/hud.lua" then return hud end
       if path == "lib/aa.lua" then

@@ -1,5 +1,5 @@
 -- Auto AA's windows for the Modern pack. The script (../../init.lua) keeps the queue and buys; these show its state and
--- change the queue through its functions (eq.Plugin("autoaaspend"): state, settings, abilities, set, command).
+-- change the queue through its functions (hs.Plugin("autoaaspend"): state, settings, abilities, set, command).
 --   The Auto AA window (opens with the script; /autoaaspend, or the EQ menu's Plugins > Auto AA): the points, Start /
 --           Pause and Spend now, what it buys next, and three pages: Queue (the abilities in order: drag to reorder,
 --           a highest rank, a switch, a right-click menu; a search to add more), Settings and Log.
@@ -324,7 +324,7 @@ local function queuePage(x, y, w, h, s)
     local bw = 150 * s
     if T.Button("##aasopenaa", ox + (cw - bw) / 2, cy + th + 30 * s, ox + (cw + bw) / 2, cy + th + 54 * s, s,
         "Open the AA window", { primary = true }) then
-      eq.ShowWindow("AAWindow", true)
+      hs.ShowWindow("AAWindow", true)
     end
     ui.EndChild()
   else
@@ -418,7 +418,7 @@ local function queuePage(x, y, w, h, s)
   local sw = w - bw - 8 * s
   if T.Button("##aasaa", x + w - bw, fy + 4 * s, x + w, fy + 28 * s, s, "AA window",
       { tooltip = "Open the AA window: each row has a toggle to queue it" }) then
-    eq.ShowWindow("AAWindow", true)
+    hs.ShowWindow("AAWindow", true)
   end
   local needle = search:lower()
   if #needle >= 2 then
@@ -562,8 +562,8 @@ local function body(x0, y0, w0, h0, s)
 end
 
 local function readState()
-  P = eq.Plugin(NAME)
-  if not P or not eq.InGame() then return false end
+  P = hs.Plugin(NAME)
+  if not P or not hs.InGame() then return false end
   st = P.state() or {}
   if st.rev ~= rev or not S then
     S = P.settings()
