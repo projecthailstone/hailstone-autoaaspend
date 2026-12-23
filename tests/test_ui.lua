@@ -68,14 +68,15 @@ local function stubs(opts)
     end,
   }
   local P = {
-    state = function() return opts.state end,
+    state = function() return opts.readState and opts.readState() or opts.state end,
     settings = function() return opts.settings end,
-    abilities = function() return opts.abilities or {} end,
+    abilities = function() return opts.readAbilities and opts.readAbilities() or opts.abilities or {} end,
     set = function(path, value) env.calls[#env.calls + 1] = { "set", path, value } return true end,
     command = function(...) env.calls[#env.calls + 1] = { ... } return true end,
   }
   local eqapi = {
     Plugin = function(name)
+      env.asked = (env.asked or 0) + 1
       if opts.noPlugin or name ~= "autoaaspend" then return nil end
       return P
     end,
@@ -217,4 +218,62 @@ case("ui: without the script, or on an older client, the AA window is the pack's
   draw(env, "Alternate Advancement")
   eq(env.base, 1)
   check(env.windows["Auto AA"] ~= nil, "the Auto AA window still loads")
+end)
+
+case("ui: what a draw reads from the script does not outlive the next draws", function()
+  -- The client's Lua collects by generations. A fresh table put in a file-level local is old at once, and the small
+  -- collections never free it: the UI's memory then grows until a big one, which holds a frame for 20 to 100 ms.
+  local states = setmetatable({}, { __mode = "k" })
+  local lists = setmetatable({}, { __mode = "k" })
+  local reads = 0
+  local env = stubs({ settings = sampleSettings(), rows = ROWS, sel = { name = "" },
+    readState = function()
+      reads = reads + 1
+      local st = sampleState({ abilities_rev = reads }) -- (the abilities are read again on each)
+      states[st] = true
+      return st
+    end,
+    readAbilities = function()
+      local list = { { name = "Innate Strength", group = 10, rank = 1, max_rank = 5, cost = 3 } }
+      lists[list] = true
+      return list
+    end })
+  local ballast = {} -- as in the client, what lives is large beside what is read: no big collection comes by itself
+  for i = 1, 200000 do ballast[i] = { i } end
+  local before = collectgarbage("generational")
+  collectgarbage() -- what is loaded is old from here on
+  for i = 1, 200 do
+    env.windows["Auto AA"]()
+    env.windows["Alternate Advancement"]()
+    if i % 10 == 0 then collectgarbage("step", 0) end -- a small collection
+  end
+  local function left(set)
+    local n = 0
+    for _ in pairs(set) do n = n + 1 end
+    return n
+  end
+  local states_left, lists_left = left(states), left(lists)
+  collectgarbage(before)
+  eq(#ballast, 200000)
+  eq(reads, 400)
+  check(states_left < 80, states_left .. " of 400 states left") -- (those of the last two small collections may be)
+  check(lists_left < 80, lists_left .. " of 200 ability lists left")
+end)
+
+case("ui: the script's functions are asked for again after it stopped", function()
+  local opts = { state = sampleState(), settings = sampleSettings(), rows = ROWS, sel = { name = "" } }
+  local env = stubs(opts)
+  draw(env, "Auto AA")
+  draw(env, "Auto AA")
+  eq(env.asked, 1, "asked once while it runs")
+  opts.state = nil
+  env.shown = {}
+  draw(env, "Auto AA")
+  eq(env.shown["Auto AA"], nil, "no window without the script")
+  draw(env, "Alternate Advancement")
+  eq(env.base, 1, "the pack's own AA window")
+  opts.state = sampleState()
+  draw(env, "Auto AA")
+  eq(env.shown["Auto AA"], true, "and back when it runs again")
+  check(env.asked > 1, "asked again")
 end)

@@ -13,11 +13,13 @@ local T = hud.T
 local C = T.color
 
 local NAME = "autoaaspend"
-local P                         -- the script's functions (nil while it is not running)
-local st = {}                   -- its state, read each frame
+-- The script's functions (P: nil while it is not running), its state (st: read each frame) and the abilities (read
+-- again every few seconds), in fields: a fresh table put in a file-level local is made old at once, and only a major
+-- collection frees it.
+local live = { P = nil, st = {}, abilities = {} }
 local S = nil                   -- its settings, read again when they change (rev)
 local rev = -1
-local abilities, abilitiesRev = {}, -1
+local abilitiesRev = -1
 local page = "queue"
 local search = ""
 local drag = nil                -- { from = i, y = the press's y } while a queue row is dragged
@@ -29,8 +31,8 @@ local DOT = "  \xC2\xB7  "
 
 local function mix(a, b, t) return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t } end
 
-local function cmd(...) if P then return P.command(...) end end
-local function set(path, value) if P then P.set(path, value) end end
+local function cmd(...) if live.P then return live.P.command(...) end end
+local function set(path, value) if live.P then live.P.set(path, value) end end
 
 local STATE_COLOR = {
   ready = C.good, points = C.gold, level = C.hpLow or C.gold, prereq = C.accent, maxed = GOLD, capped = GOLD,
@@ -233,18 +235,18 @@ local function queued(name, group)
   return nil
 end
 
-local function entryState(i) return (st.entries or {})[i] end
+local function entryState(i) return (live.st.entries or {})[i] end
 
 local function refreshAbilities()
-  if P and st.abilities_rev ~= abilitiesRev then
-    abilities = P.abilities() or {}
-    abilitiesRev = st.abilities_rev
+  if live.P and live.st.abilities_rev ~= abilitiesRev then
+    live.abilities = live.P.abilities() or {}
+    abilitiesRev = live.st.abilities_rev
   end
 end
 
 local function abilityNamed(name)
   local lname = (name or ""):lower()
-  for _, a in ipairs(abilities) do
+  for _, a in ipairs(live.abilities) do
     if (a.name or ""):lower() == lname then return a end
   end
   return nil
@@ -257,43 +259,44 @@ local function header(x, y, w, s)
   local h = 84 * s
   ui.DrawRectFilled(x, y, x + w, y + h, C.inset[1], C.inset[2], C.inset[3], C.inset[4] or 1, 10 * s)
   -- a thin gold line along the top while it runs
-  if st.running then
+  if live.st.running then
     local a = 0.55 + 0.35 * math.sin(ui.GetTime() * 3)
     ui.DrawRectFilled(x + 10 * s, y, x + w - 10 * s, y + 2 * s, GOLD[1], GOLD[2], GOLD[3], a, 1 * s)
   end
   -- the points
   T.Text(x + pad, y + 10 * s, "UNSPENT", C.muted, T.font.tiny)
-  local pts = tostring(st.points or 0)
+  local pts = tostring(live.st.points or 0)
   local _, ph = T.TextSize(pts, T.font.large)
   T.Text(x + pad, y + 22 * s, pts, GOLD, T.font.large)
-  local sub = (st.spent or 0) .. " spent"
+  local sub = (live.st.spent or 0) .. " spent"
   if S and S.reserve > 0 then sub = sub .. DOT .. "keeping " .. S.reserve end
   T.Text(x + pad, y + 26 * s + ph, sub, C.faint, T.font.tiny)
   -- Start / Pause, Spend now
   local bw, bh = 104 * s, 40 * s
   local bx = x + w - pad - bw
   local by = y + 12 * s
-  if goButton("##aasgo", bx, by, bx + bw, by + bh, s, st.running and not st.once) then
-    cmd(st.running and "pause" or "start")
+  if goButton("##aasgo", bx, by, bx + bw, by + bh, s, live.st.running and not live.st.once) then
+    cmd(live.st.running and "pause" or "start")
   end
-  local nowLabel = st.once and "Spending..." or "Spend now"
+  local nowLabel = live.st.once and "Spending..." or "Spend now"
   if T.Button("##aasnow", bx, by + bh + 6 * s, bx + bw, by + bh + 24 * s, s, nowLabel,
-      { enabled = not st.running and st.allowed ~= false,
+      { enabled = not live.st.running and live.st.allowed ~= false,
         tooltip = "Buy what can be bought now, then stop (/autoaaspend now)" }) then
     cmd("now")
   end
   -- what it does now, and the next purchase
   local mx = x + pad + 96 * s
   local mw = bx - 12 * s - mx
-  local running = st.running
-  local light = st.allowed == false and C.danger or (running and C.good or C.faint)
+  local running = live.st.running
+  local light = live.st.allowed == false and C.danger or (running and C.good or C.faint)
   local ly = y + 16 * s
   if running then
     ui.DrawCircleFilled(mx + 4 * s, ly + 6 * s, 7 * s, light[1], light[2], light[3], 0.25 + 0.2 * math.sin(ui.GetTime() * 4))
   end
   ui.DrawCircleFilled(mx + 4 * s, ly + 6 * s, 4 * s, light[1], light[2], light[3], 1)
-  T.Text(mx + 14 * s, ly, T.Fit(st.status or "", mw - 14 * s, T.font.small), running and C.text or C.muted, T.font.small)
-  local n = st.next
+  T.Text(mx + 14 * s, ly, T.Fit(live.st.status or "", mw - 14 * s, T.font.small), running and C.text or C.muted,
+    T.font.small)
+  local n = live.st.next
   if n then
     local ny = ly + 26 * s
     local cw = chip(mx, ny, s, "NEXT", GOLD, true)
@@ -337,7 +340,7 @@ local function queuePage(x, y, w, h, s)
       local x0, x1, y1 = ox, ox + cw, y0 + rowH
       local on = e.on ~= false
       local sc = STATE_COLOR[es.state] or C.muted
-      local isNext = st.next and st.next.name == e.name
+      local isNext = live.st.next and live.st.next.name == e.name
       -- the card
       local lifted = drag and drag.from == i
       ui.DrawRectFilled(x0, y0, x1, y1, C.ink[1], C.ink[2], C.ink[3], lifted and 0.10 or 0.04, 8 * s)
@@ -424,7 +427,7 @@ local function queuePage(x, y, w, h, s)
   if #needle >= 2 then
     refreshAbilities()
     local hits = {}
-    for _, a in ipairs(abilities) do
+    for _, a in ipairs(live.abilities) do
       if (a.name or ""):lower():find(needle, 1, true) and not queued(a.name, a.group) then
         hits[#hits + 1] = a
         if #hits >= 8 then break end
@@ -523,7 +526,7 @@ end
 local function logPage(x, y, w, h, s)
   ui.SetCursorScreenPos(x, y)
   ui.BeginChild("##aaslog", w, h, false)
-  local log = st.log or {}
+  local log = live.st.log or {}
   if #log == 0 then
     note("Nothing yet. Purchases and pauses show here, newest first.")
   else
@@ -562,20 +565,25 @@ local function body(x0, y0, w0, h0, s)
 end
 
 local function readState()
-  P = hs.Plugin(NAME)
-  if not P or not hs.InGame() then return false end
-  st = P.state() or {}
+  live.P = live.P or hs.Plugin(NAME)
+  if not live.P or not hs.InGame() then return false end
+  local st = live.P.state()
+  if not st then -- the script stopped: ask for it again next time
+    live.P, live.st, S = nil, {}, nil
+    return false
+  end
+  live.st = st
   if st.rev ~= rev or not S then
-    S = P.settings()
+    S = live.P.settings()
     rev = st.rev
   end
   return S ~= nil
 end
 
 ui.window("Auto AA", function()
-  if not readState() or not st.open then return end
+  if not readState() or not live.st.open then return end
   hud.Window(nil, "Auto AA", {
-    shown = function() return st.open end,
+    shown = function() return live.st.open end,
     size = function() return 460, 590 end,
     resizable = { 380, 420 },
     place = function(W, H, w, h) return W - w - 40, H * 0.22 end,
@@ -618,7 +626,7 @@ local AA_ROW = {
   style = function(r)
     local e, i = queued(r.name)
     if not e then return nil end
-    if st.next and st.next.name == e.name then
+    if live.st.next and live.st.next.name == e.name then
       local a = 0.5 + 0.4 * math.sin(ui.GetTime() * 4)
       return { ring = { GOLD[1], GOLD[2], GOLD[3], a }, tag = { "NEXT", GOLD } }
     end
@@ -672,8 +680,8 @@ end
 local function aaBanner(x, y, w, s)
   local h = 30 * s
   ui.DrawRectFilled(x, y, x + w, y + h, GOLD[1], GOLD[2], GOLD[3], 0.07, 7 * s)
-  local running = st.running
-  local light = st.allowed == false and C.danger or (running and C.good or C.faint)
+  local running = live.st.running
+  local light = live.st.allowed == false and C.danger or (running and C.good or C.faint)
   local cy = y + h / 2
   if running then
     ui.DrawCircleFilled(x + 14 * s, cy, 7 * s, light[1], light[2], light[3], 0.25 + 0.2 * math.sin(ui.GetTime() * 4))
@@ -682,13 +690,14 @@ local function aaBanner(x, y, w, s)
   local _, th = T.TextSize("Ag", T.font.small)
   T.Text(x + 26 * s, cy - th / 2, "Auto AA", GOLD, T.font.small)
   local lw = T.TextSize("Auto AA", T.font.small)
-  local text = st.next and running and ("next: " .. st.next.name .. " (" .. st.next.cost .. " pt)") or (st.status or "")
+  local n = running and live.st.next
+  local text = n and ("next: " .. n.name .. " (" .. n.cost .. " pt)") or (live.st.status or "")
   local bw = 64 * s
   local room = w - (26 * s + lw + 10 * s) - 2 * bw - 22 * s
   T.Text(x + 26 * s + lw + 10 * s, cy - th / 2, T.Fit(text, room, T.font.small), C.muted, T.font.small)
   local bx = x + w - 2 * bw - 14 * s
   if T.Button("##aasbgo", bx, y + 5 * s, bx + bw, y + h - 5 * s, s, running and "Pause" or "Start",
-      { primary = not running, enabled = st.allowed ~= false }) then
+      { primary = not running, enabled = live.st.allowed ~= false }) then
     cmd(running and "pause" or "start")
   end
   if T.Button("##aasbq", bx + bw + 6 * s, y + 5 * s, bx + 2 * bw + 6 * s, y + h - 5 * s, s,
